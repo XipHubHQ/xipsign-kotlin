@@ -166,16 +166,18 @@
           </archive>
         </configuration>
         <executions>
-          <!-- Maven Central takes no jar without a Javadoc jar beside it. This one holds the note
-               under javadoc/, since the SDK's documentation is its README and its sources. -->
+          <!-- Maven Central takes no jar without a Javadoc jar beside it, and allows a placeholder
+               in its place. This one holds no file of its own, since the SDK's documentation is its
+               README and its sources: its folder is one the build never makes, so the plugin warns
+               that the jar will be empty, as it is meant to be. -->
           <execution>
-            <id>javadoc-note</id>
+            <id>javadoc-placeholder</id>
             <goals>
               <goal>jar</goal>
             </goals>
             <configuration>
               <classifier>javadoc</classifier>
-              <classesDirectory>${project.basedir}/javadoc</classesDirectory>
+              <classesDirectory>${project.build.directory}/javadoc-placeholder</classesDirectory>
             </configuration>
           </execution>
         </executions>
