@@ -242,6 +242,7 @@ class XipSignTest {
             waits.add(
                 listOf(
                     TimeUnit.NANOSECONDS.toMillis(it.call().timeout().timeoutNanos()),
+                    it.connectTimeoutMillis().toLong(),
                     it.readTimeoutMillis().toLong(),
                     it.writeTimeoutMillis().toLong(),
                 ),
@@ -256,7 +257,7 @@ class XipSignTest {
 
         val default = Defaults.TIMEOUT.inWholeMilliseconds
         assertEquals(
-            listOf(listOf(default, default, default), listOf(5_000L, 5_000L, 5_000L), listOf(0L, 0L, 0L)),
+            listOf(List(4) { default }, List(4) { 5_000L }, List(4) { 0L }),
             waits,
         )
     }

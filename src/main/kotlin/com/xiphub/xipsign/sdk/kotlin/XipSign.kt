@@ -67,11 +67,14 @@ object XipSign {
         val origin = address(baseUrl)
         // The call's timeout ends the whole call, its answer read or not, where a read's timeout
         // starts again with each read, so a server that keeps sending would hold a call past it.
+        // Connecting, reading and writing are each given the same time, so that none of the client's
+        // own, OkHttp's 10 seconds unless it is set, ends a call sooner, and at zero none has a limit.
         val client = httpClient.newBuilder()
             .addInterceptor(signing(origin, sign))
             .followRedirects(false)
             .followSslRedirects(false)
             .callTimeout(timeout)
+            .connectTimeout(timeout)
             .readTimeout(timeout)
             .writeTimeout(timeout)
         // Over http, which only this machine takes, the key goes in the clear, so no proxy may carry
