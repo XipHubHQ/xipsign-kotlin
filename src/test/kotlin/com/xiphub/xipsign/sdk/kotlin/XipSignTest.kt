@@ -317,6 +317,29 @@ class XipSignTest {
         }
     }
 
+    // A server that closes the connection before the last byte its answer said it would send: no
+    // answer came whole, which the call throws as an IOException, never as one that can't be read.
+    @Test
+    fun aCallWhoseAnswerIsCutOffFailsAsNoAnswerCameWhole() {
+        ServerSocket(0, 50, LOOPBACK).use { server ->
+            val sender = thread(isDaemon = true, name = "cut") {
+                server.accept().use { socket ->
+                    headOf(socket)
+                    val out = socket.getOutputStream()
+                    val head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n"
+                    runCatching {
+                        out.write((head + "{\"id\":").toByteArray(Charsets.US_ASCII))
+                        out.flush()
+                    }
+                }
+            }
+
+            assertThrows<IOException> { runBlocking { XipSign(KEY, originOf(server.localPort)).getEnvelope(ID) } }
+
+            sender.join(15_000)
+        }
+    }
+
     // Over http, the key goes in the clear, so no proxy carries it: not one the client given names,
     // by itself or by its selector.
     @Test
