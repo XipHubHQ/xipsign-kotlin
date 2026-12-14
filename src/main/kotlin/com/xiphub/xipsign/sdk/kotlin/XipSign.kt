@@ -55,7 +55,7 @@ object XipSign {
      *   and that connects straight, through no proxy, over http on this machine
      * @return the client, whose methods are the API's
      * @throws IllegalArgumentException when no key a request can carry is given, or the base URL
-     *   is not https
+     *   is neither https nor http on this machine
      */
     operator fun invoke(
         apiKey: String?,
