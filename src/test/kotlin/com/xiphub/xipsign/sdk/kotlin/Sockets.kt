@@ -92,21 +92,11 @@ internal class HostileSelector(private val proxy: InetSocketAddress) : ProxySele
 }
 
 /**
- * Makes sockets that keep each address they are sent to and connect nowhere, so that a call made with
- * them sends nothing off this machine. OkHttp makes its own by createSocket(); the factory's other
- * ways are refused.
+ * Makes sockets the one way OkHttp makes its own, by createSocket(), and refuses the factory's other
+ * ways, which connect a socket as they make it.
  */
-internal class Nowhere : SocketFactory() {
-    /** Each address a socket was sent to. */
-    val tried = CopyOnWriteArrayList<SocketAddress>()
-
-    override fun createSocket(): Socket =
-        object : Socket() {
-            override fun connect(endpoint: SocketAddress?, timeout: Int) {
-                endpoint?.let(tried::add)
-                throw IOException("connected nowhere")
-            }
-        }
+internal abstract class OneWay : SocketFactory() {
+    abstract override fun createSocket(): Socket
 
     override fun createSocket(host: String?, port: Int): Socket = refused()
 
@@ -122,7 +112,35 @@ internal class Nowhere : SocketFactory() {
         localPort: Int,
     ): Socket = refused()
 
-    private fun refused(): Nothing = throw IOException("connected nowhere")
+    private fun refused(): Nothing = throw IOException("only createSocket() makes a socket here")
+}
+
+/**
+ * Makes sockets that keep each address they are sent to and connect nowhere, so that a call made with
+ * them sends nothing off this machine.
+ */
+internal class Nowhere : OneWay() {
+    /** Each address a socket was sent to. */
+    val tried = CopyOnWriteArrayList<SocketAddress>()
+
+    override fun createSocket(): Socket =
+        object : Socket() {
+            override fun connect(endpoint: SocketAddress?, timeout: Int) {
+                endpoint?.let(tried::add)
+                throw IOException("connected nowhere")
+            }
+        }
+}
+
+/**
+ * Makes sockets that connect straight, through no proxy, and keeps each, so that a spec can tell a
+ * connection made with one from any other.
+ */
+internal class Marking : OneWay() {
+    /** Each socket it made. */
+    val made = CopyOnWriteArrayList<Socket>()
+
+    override fun createSocket(): Socket = Socket(Proxy.NO_PROXY).also { made.add(it) }
 }
 
 /** Runs block with the process's default ProxySelector set to selector, and sets it back after. */

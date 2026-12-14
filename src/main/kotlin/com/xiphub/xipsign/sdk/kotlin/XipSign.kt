@@ -15,6 +15,7 @@ import java.net.Socket
 import java.time.Instant
 import javax.net.SocketFactory
 import kotlin.time.Duration
+import okhttp3.ConnectionPool
 import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -53,8 +54,8 @@ object XipSign {
      *   unless you say, and no limit at zero. OkHttp refuses one below zero, under a millisecond or
      *   past Int.MAX_VALUE milliseconds.
      * @param httpClient your own OkHttp client; the SDK sends with a copy that follows no redirect,
-     *   and that, over http on this machine, connects straight, through no proxy, and looks names up
-     *   as the system does
+     *   and that, over http on this machine, connects straight, through no proxy, with a connection
+     *   pool of its own, and looks names up as the system does
      * @return the client, whose methods are the API's
      * @throws IllegalArgumentException when no key a request can carry is given, or the base URL
      *   is neither https nor http on this machine
@@ -84,10 +85,16 @@ object XipSign {
         // ProxySelector, which any code in the process can set; and a socket the default SocketFactory
         // makes asks that selector again as it connects, for a SOCKS proxy. Nor may the caller's own
         // Dns say where localhost is, since it could name an address that isn't this machine's: the
-        // system's lookup finds it. Set last, these hold whatever the caller's client says. https
-        // keeps its proxy, which carries only the tunnel, and its Dns.
+        // system's lookup finds it. Nor may a connection the caller's client holds open carry it,
+        // since that client's own factory made its socket, and OkHttp takes a pooled connection to
+        // the same address without asking which factory made it: the copy keeps a pool of its own.
+        // Set last, these hold whatever the caller's client says; and since OkHttp lets an
+        // interceptor change each for the rest of a call, one of the SDK's, after the caller's, sets
+        // them back. https keeps its proxy, which carries only the tunnel, its Dns and its pool.
         if (!origin.isHttps) {
-            client.proxy(Proxy.NO_PROXY).socketFactory(Direct).dns(Dns.SYSTEM)
+            val pool = ConnectionPool()
+            client.proxy(Proxy.NO_PROXY).socketFactory(Direct).dns(Dns.SYSTEM).connectionPool(pool)
+                .addInterceptor(straight(pool))
         }
         return XipSignApi(baseUrl.removeSuffix("/"), client.build())
     }
@@ -169,6 +176,18 @@ object XipSign {
                 .cacheResponse(null)
                 .priorResponse(null)
                 .build()
+        }
+
+    // How a call over http goes, set again on it after the caller's interceptors, each of which
+    // OkHttp lets change a call's proxy, socket factory, Dns and connection pool for the rest of
+    // it. A call given a proxy asks no ProxySelector.
+    private fun straight(pool: ConnectionPool): Interceptor =
+        Interceptor { chain ->
+            chain.withProxy(Proxy.NO_PROXY)
+                .withSocketFactory(Direct)
+                .withDns(Dns.SYSTEM)
+                .withConnectionPool(pool)
+                .proceed(chain.request())
         }
 
     // Sockets that connect straight to where they are sent: a socket made with Proxy.NO_PROXY asks no

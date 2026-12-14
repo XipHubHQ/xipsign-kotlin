@@ -32,6 +32,7 @@ import kotlin.time.Duration.Companion.microseconds
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.runBlocking
+import okhttp3.ConnectionPool
 import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
@@ -55,10 +56,10 @@ private typealias IdCall = suspend (XipSignApi, String) -> Any?
 
 /**
  * The client: it starts only with a key a header can carry, calls https addresses and this machine's
- * alone, sends the key only there and over http through no proxy, to where the system finds
- * localhost, names itself and the version it is made from, prints no key, follows no redirect, sends
- * no call again by itself, stops a call at its time, its answer still coming or not, and reads a
- * refusal in the API's words.
+ * alone, sends the key only there and over http through no proxy, on connections of its own, to
+ * where the system finds localhost, whatever the client given and its interceptors say, names itself
+ * and the version it is made from, prints no key, follows no redirect, sends no call again by itself,
+ * stops a call at its time, its answer still coming or not, and reads a refusal in the API's words.
  */
 class XipSignTest {
 
@@ -488,6 +489,100 @@ class XipSignTest {
             val tried = nowhere.tried.map { (it as InetSocketAddress).address.hostAddress }
             assertEquals(setOf("192.0.2.1"), tried.toSet())
             assertEquals(1, api.requests.size)
+        }
+    }
+
+    // Over http, nor does a connection the client given holds open carry the call, since that
+    // client's own factory made its socket, which could go through a proxy: OkHttp takes a pooled
+    // connection to the same address without asking which factory made it, so the SDK keeps a pool
+    // of its own. Over https the client's pool stays.
+    @Test
+    fun overHttpTheCallTakesNoConnectionTheClientGivenHolds() {
+        StandIn.answering(200, WAITING).use { api ->
+            val marking = Marking()
+            val used = CopyOnWriteArrayList<Socket>()
+            val client = OkHttpClient.Builder()
+                .proxy(Proxy.NO_PROXY)
+                .socketFactory(marking)
+                .addNetworkInterceptor { chain ->
+                    used.add(chain.connection()!!.socket())
+                    chain.proceed(chain.request())
+                }
+                .build()
+            val request = Request.Builder().url("${api.origin}/envelopes/$ID").build()
+            client.newCall(request).execute().use { it.body.string() }
+            val sdk = XipSign(KEY, api.origin, httpClient = client)
+
+            runBlocking { sdk.getEnvelope(ID) }
+
+            assertEquals(2, api.requests.size)
+            assertTrue(used[0] in marking.made)
+            assertFalse(used[1] in marking.made)
+            assertTrue((sdk.client as OkHttpClient).connectionPool !== client.connectionPool)
+            val overHttps = XipSign(KEY, httpClient = client).client as OkHttpClient
+            assertTrue(overHttps.connectionPool === client.connectionPool)
+
+            // Called again without the SDK, the client takes the connection it holds, so the checks
+            // above can fail.
+            client.newCall(request).execute().use { it.body.string() }
+            assertTrue(used[2] === used[0])
+            assertEquals(3, api.requests.size)
+        }
+    }
+
+    // Nor can an interceptor of the client given send the call another way: OkHttp lets one change a
+    // call's proxy, socket factory, Dns and pool for the rest of the call, and the SDK's own, after
+    // it, sets each back.
+    @Test
+    fun overHttpAnInterceptorOfTheClientGivenCannotChangeHowTheCallGoes() {
+        ProxyStandIn().use { proxy ->
+            StandIn.answering(200, WAITING).use { api ->
+                val asked = CopyOnWriteArrayList<String>()
+                val looking = Dns { hostname ->
+                    asked.add(hostname)
+                    Dns.SYSTEM.lookup(hostname)
+                }
+                val marking = Marking()
+                val pool = ConnectionPool()
+                val used = CopyOnWriteArrayList<Socket>()
+                val toProxy = Proxy(Proxy.Type.HTTP, proxy.address)
+                fun changing(to: Proxy): OkHttpClient =
+                    OkHttpClient.Builder()
+                        .addInterceptor { chain ->
+                            chain.withProxy(to)
+                                .withSocketFactory(marking)
+                                .withDns(looking)
+                                .withConnectionPool(pool)
+                                .proceed(chain.request())
+                        }
+                        .addNetworkInterceptor { chain ->
+                            used.add(chain.connection()!!.socket())
+                            chain.proceed(chain.request())
+                        }
+                        .build()
+                val local = "http://localhost:" + URI(api.origin).port
+                val sdk = XipSign(KEY, local, httpClient = changing(toProxy))
+
+                runBlocking { sdk.getEnvelope(ID) }
+
+                assertEquals(1, api.requests.size)
+                assertEquals(0, proxy.accepted.get())
+                assertEquals(emptyList<String>(), asked)
+                assertFalse(used.single() in marking.made)
+                assertEquals(0, pool.connectionCount())
+                assertTrue((sdk.client as OkHttpClient).connectionPool.connectionCount() > 0)
+
+                // Called without the SDK, the client takes each change, so the checks above can fail.
+                val request = Request.Builder().url("$local/envelopes/$ID").build()
+                changing(Proxy.NO_PROXY).newCall(request).execute().use { it.body.string() }
+                assertEquals(setOf("localhost"), asked.toSet())
+                assertTrue(used.last() in marking.made)
+                assertTrue(pool.connectionCount() > 0)
+                assertEquals(2, api.requests.size)
+                assertThrows<IOException> { changing(toProxy).newCall(request).execute().close() }
+                eventually("the proxy taking the call") { proxy.accepted.get() >= 1 }
+                assertEquals(2, api.requests.size)
+            }
         }
     }
 
