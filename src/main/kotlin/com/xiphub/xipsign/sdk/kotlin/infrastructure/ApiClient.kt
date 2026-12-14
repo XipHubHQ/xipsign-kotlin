@@ -61,7 +61,6 @@ open class ApiClient(val baseUrl: String, val client: Call.Factory = defaultClie
     /**
      * Guess Content-Type header from the given byteArray (defaults to "application/octet-stream").
      *
-     * @param byteArray The given file
      * @return The guessed Content-Type
      */
     protected fun guessContentTypeFromByteArray(byteArray: ByteArray): String {
@@ -86,14 +85,10 @@ open class ApiClient(val baseUrl: String, val client: Call.Factory = defaultClie
 
     /**
      * Adds a File to a MultipartBody.Builder
-     * Defined a helper in the requestBody method to not duplicate code
-     * It will be used when the content is a FormDataMediaType and the body of the PartConfig is a File
      *
      * @param name The field name to add in the request
      * @param headers The headers that are in the PartConfig
      * @param file The file that will be added as the field value
-     * @return The method returns Unit but the new Part is added to the Builder that the extension function is applying on
-     * @see requestBody
      */
     protected fun MultipartBody.Builder.addPartToMultiPart(name: String, headers: Map<String, String>, file: File) {
         val partHeaders = headers.toMutableMap() +
@@ -107,14 +102,9 @@ open class ApiClient(val baseUrl: String, val client: Call.Factory = defaultClie
 
     /**
      * Adds any type to a MultipartBody.Builder
-     * Defined a helper in the requestBody method to not duplicate code
-     * It will be used when the content is a FormDataMediaType and the body of the PartConfig is not a File.
      *
      * @param name The field name to add in the request
      * @param headers The headers that are in the PartConfig
-     * @param obj The field name to add in the request
-     * @return The method returns Unit but the new Part is added to the Builder that the extension function is applying on
-     * @see requestBody
      */
     protected fun <T> MultipartBody.Builder.addPartToMultiPart(name: String, headers: Map<String, String>, obj: T?) {
         val partHeaders = headers.toMutableMap() +
@@ -220,7 +210,6 @@ open class ApiClient(val baseUrl: String, val client: Call.Factory = defaultClie
                 }
             }
 
-            // Attention: if you are developing an android app that supports API Level 25 and below, please check flag supportAndroidApiLevel25AndBelow in https://openapi-generator.tech/docs/generators/kotlin#config-options
             val tempFile = java.nio.file.Files.createTempFile(prefix, suffix).toFile()
             tempFile.deleteOnExit()
             body.byteStream().use { inputStream ->

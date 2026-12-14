@@ -140,7 +140,9 @@ rewrite "$sources/infrastructure/ApiClient.kt" -v own="$own" '
 
 # An error status's message holds its status alone, never its body, which an app's log would keep:
 # XipSign.refusal reads the API's refusal from the exception's response. A 1xx or a 3xx can't be
-# read, and its error keeps the status, as each call's comment and its @Throws say. And a call that
+# read, and its error keeps the status, as each call's comment and its @Throws say; and a success
+# that can't be read throws the same error from the call that answers an ApiResponse, whose comment
+# and @Throws say so too. And a call that
 # takes an id refuses one the path would read as another path, empty, . or .., as the call would
 # write it into the path, before anything is sent.
 ids=$(jq '[.paths | to_entries[] | select(.key | contains("{id}")) | .value[] | objects] | length' "$work/openapi.json")
@@ -159,7 +161,17 @@ rewrite "$sources/api/XipSignApi.kt" -v own="$own" -v ids="$ids" '
     sub(/UnsupportedOperationException::class/, own ".UnreadableAnswer::class")
     declared++
   }
+  /^     [*] @return ApiResponse<[A-Za-z0-9]+[?]> *$/ { answers = 1 }
+  /^    @Throws[(]IllegalStateException::class, IOException::class[)]$/ {
+    sub(/IOException::class/, "&, " own ".UnreadableAnswer::class")
+    responded++
+  }
   { print }
+  answers && /^     [*] @throws IOException Rethrows the OkHttp execute method exception *$/ {
+    print "     * @throws " own ".UnreadableAnswer If the answer can\047t be read"
+    answers = 0
+    responses++
+  }
   /^    fun [A-Za-z0-9]+RequestConfig[(]id: kotlin[.]String[,)]/ {
     name = $2
     sub(/RequestConfig[(].*$/, "", name)
@@ -170,7 +182,8 @@ rewrite "$sources/api/XipSignApi.kt" -v own="$own" -v ids="$ids" '
   /"[{]"[+]"id"[+]"[}]"/ { paths++ }
   END {
     exit !(server > 0 && held == server && unread == 2 * server && described == server &&
-           declared == server && ids > 0 && guarded == ids && paths == ids)
+           declared == server && responses == server && responded == server && ids > 0 &&
+           guarded == ids && paths == ids)
   }
 '
 
@@ -228,6 +241,17 @@ while IFS= read -r file; do
   ' "$file" > "$work/comments.kt"
   cat "$work/comments.kt" > "$file"
 done < "$work/kotlin"
+
+# The generator's own words go, as scripts/comments.awk says: the head that names it, its note on a
+# setting of its own, and the lines of a doc comment that say a name back, what the signature shows
+# or what a name is for, or that aren't true. No line is left that names it.
+while IFS= read -r file; do
+  rewrite "$file" -v path="$file" -f scripts/comments.awk
+done < "$work/kotlin"
+if grep -rn -E 'openapi-generator[.]tech|OpenAPI Generator' src/main/kotlin; then
+  echo "openapi-generator left a line that names it: see what scripts/comments.awk should cut." >&2
+  exit 1
+fi
 
 if grep -rn -E 'println|System\.(out|err)|printStackTrace|java\.util\.logging|Logger|HttpLoggingInterceptor|TODO|FIXME|&(lt|gt|amp|quot|#x?[0-9A-Fa-f]+);' src/main/kotlin; then
   echo "openapi-generator wrote a line that logs, a marker or an HTML entity: see how to leave it out." >&2
