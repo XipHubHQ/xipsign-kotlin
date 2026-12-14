@@ -4,10 +4,10 @@
 # comment, which an editor shows, keeps what a name is, takes, does or returns. Cut from a doc
 # comment: a line that says a name back, as a parameter named alone, the type a call returns or a
 # call's name said again; what the signature already shows, as that a parameter is optional and its
-# default; what a name is for and why it is built as it is; and words that aren't true of what they
-# describe, which a true line takes the place of where a call throws. A doc comment left with no
-# words goes whole. The run fails where the head, or a line it cuts, isn't where the generator
-# wrote it.
+# default; what a name is for and why it is built as it is; words that aren't true of what they
+# describe, which a true line takes the place of where a call throws; and words that aren't English,
+# where the words after them say what the name is. A doc comment left with no words goes whole. The
+# run fails where the head, or a line it cuts, isn't where the generator wrote it.
 
 BEGIN {
   # The head over a file the generator makes from the document, line by line, and the blank line
@@ -45,6 +45,11 @@ BEGIN {
   cut["XipSignApi.kt", "* the actual value defined in the API spec file."] = 1
   cut["XipSignApi.kt", "* This solves a problem when the variable name and its value are different, and ensures that"] = 1
   cut["XipSignApi.kt", "* the client sends the correct enum values to the server always."] = 1
+  # Lines whose first words go, which aren't English, the words after them saying what the name is.
+  shorten["ResponseExtensions.kt", "* Provides an extension to evaluation whether the response is a 1xx code"] = "* Whether the response is a 1xx code"
+  shorten["ResponseExtensions.kt", "* Provides an extension to evaluation whether the response is a 3xx code"] = "* Whether the response is a 3xx code"
+  shorten["ResponseExtensions.kt", "* Provides an extension to evaluation whether the response is a 4xx code"] = "* Whether the response is a 4xx code"
+  shorten["ResponseExtensions.kt", "* Provides an extension to evaluation whether the response is a 5xx (Standard) through 999 (non-standard) code"] = "* Whether the response is a 5xx (Standard) through 999 (non-standard) code"
   # A line of code's comment cut by its words: the generator's note on a setting of its own.
   code["ApiClient.kt", "// Attention: if you are developing an android app that supports API Level 25 and below, please check flag supportAndroidApiLevel25AndBelow in https://openapi-generator.tech/docs/generators/kotlin#config-options"] = 1
   # A call sends its request with OkHttp's enqueue, never its execute, and throws IOException where
@@ -75,6 +80,13 @@ function flush(   i, text, n, kept, lines, out, indent) {
     text = words(block[i])
     if ((name SUBSEP text) in cut) {
       hits[name SUBSEP text]++
+      continue
+    }
+    if ((name SUBSEP text) in shorten) {
+      shortened[name SUBSEP text]++
+      indent = block[i]
+      sub(/[*].*$/, "", indent)
+      kept[++n] = indent shorten[name SUBSEP text]
       continue
     }
     if (echoes(text)) {
@@ -143,6 +155,13 @@ END {
   for (key in cut) {
     split(key, part, SUBSEP)
     if (part[1] == name && hits[key] != cut[key]) {
+      print "not where the generator wrote it, in " name ": " part[2] > "/dev/stderr"
+      failed = 1
+    }
+  }
+  for (key in shorten) {
+    split(key, part, SUBSEP)
+    if (part[1] == name && shortened[key] != 1) {
       print "not where the generator wrote it, in " name ": " part[2] > "/dev/stderr"
       failed = 1
     }
