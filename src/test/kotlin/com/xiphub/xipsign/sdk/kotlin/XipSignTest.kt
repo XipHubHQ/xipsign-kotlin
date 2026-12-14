@@ -16,6 +16,7 @@ import com.xiphub.xipsign.sdk.kotlin.model.CreateEnvelopeFromTemplateRecipientsI
 import com.xiphub.xipsign.sdk.kotlin.model.CreateSigningSession
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.ServerSocket
@@ -23,6 +24,7 @@ import java.net.Socket
 import java.net.URI
 import java.net.URLDecoder
 import java.time.OffsetDateTime
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 import kotlin.time.Duration
@@ -30,6 +32,7 @@ import kotlin.time.Duration.Companion.microseconds
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.runBlocking
+import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -52,9 +55,10 @@ private typealias IdCall = suspend (XipSignApi, String) -> Any?
 
 /**
  * The client: it starts only with a key a header can carry, calls https addresses and this machine's
- * alone, sends the key only there and over http through no proxy, names itself and the version it
- * is made from, prints no key, follows no redirect, sends no call again by itself, stops a call at
- * its time, its answer still coming or not, and reads a refusal in the API's words.
+ * alone, sends the key only there and over http through no proxy, to where the system finds
+ * localhost, names itself and the version it is made from, prints no key, follows no redirect, sends
+ * no call again by itself, stops a call at its time, its answer still coming or not, and reads a
+ * refusal in the API's words.
  */
 class XipSignTest {
 
@@ -449,6 +453,41 @@ class XipSignTest {
                 assertTrue(head.startsWith("CONNECT api.xipsign.com:443 HTTP/1.1\r\n"), head)
                 assertFalse(KEY in head, head)
             }
+        }
+    }
+
+    // Over http, the client given isn't asked where localhost is, since its Dns could name an
+    // address that isn't this machine's, where the key would go in the clear: the system looks the
+    // name up, and the call reaches this machine. Over https the client's Dns stays.
+    @Test
+    fun overHttpLocalhostIsLookedUpByTheSystemAndNotByTheClientGiven() {
+        StandIn.answering(200, WAITING).use { api ->
+            val asked = CopyOnWriteArrayList<String>()
+            val elsewhere = object : Dns {
+                override fun lookup(hostname: String): List<InetAddress> {
+                    asked.add(hostname)
+                    return listOf(InetAddress.getByAddress(hostname, byteArrayOf(192.toByte(), 0, 2, 1)))
+                }
+            }
+            val nowhere = Nowhere()
+            val client = OkHttpClient.Builder().dns(elsewhere).socketFactory(nowhere).build()
+            val local = "http://localhost:" + URI(api.origin).port
+
+            runBlocking { XipSign(KEY, local, httpClient = client).getEnvelope(ID) }
+
+            assertEquals(1, api.requests.size)
+            assertEquals(emptyList<String>(), asked)
+            val overHttps = XipSign(KEY, httpClient = client).client as OkHttpClient
+            assertTrue(overHttps.dns === elsewhere)
+
+            // Called without the SDK, the client asks its Dns and connects where it says, so the
+            // checks above can fail. Its sockets connect nowhere, so nothing leaves this machine.
+            val request = Request.Builder().url("$local/envelopes/$ID").build()
+            assertThrows<IOException> { client.newCall(request).execute().close() }
+            assertEquals(setOf("localhost"), asked.toSet())
+            val tried = nowhere.tried.map { (it as InetSocketAddress).address.hostAddress }
+            assertEquals(setOf("192.0.2.1"), tried.toSet())
+            assertEquals(1, api.requests.size)
         }
     }
 

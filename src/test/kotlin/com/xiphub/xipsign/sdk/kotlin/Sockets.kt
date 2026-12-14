@@ -11,6 +11,7 @@ import java.net.SocketAddress
 import java.net.URI
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import javax.net.SocketFactory
 import kotlin.concurrent.thread
 import org.junit.jupiter.api.Assertions.assertTrue
 
@@ -88,6 +89,40 @@ internal class HostileSelector(private val proxy: InetSocketAddress) : ProxySele
 
     // A proxy that fails changes nothing it answers.
     override fun connectFailed(uri: URI?, address: SocketAddress?, failed: IOException?) = Unit
+}
+
+/**
+ * Makes sockets that keep each address they are sent to and connect nowhere, so that a call made with
+ * them sends nothing off this machine. OkHttp makes its own by createSocket(); the factory's other
+ * ways are refused.
+ */
+internal class Nowhere : SocketFactory() {
+    /** Each address a socket was sent to. */
+    val tried = CopyOnWriteArrayList<SocketAddress>()
+
+    override fun createSocket(): Socket =
+        object : Socket() {
+            override fun connect(endpoint: SocketAddress?, timeout: Int) {
+                endpoint?.let(tried::add)
+                throw IOException("connected nowhere")
+            }
+        }
+
+    override fun createSocket(host: String?, port: Int): Socket = refused()
+
+    override fun createSocket(host: String?, port: Int, localHost: InetAddress?, localPort: Int): Socket =
+        refused()
+
+    override fun createSocket(host: InetAddress?, port: Int): Socket = refused()
+
+    override fun createSocket(
+        address: InetAddress?,
+        port: Int,
+        localAddress: InetAddress?,
+        localPort: Int,
+    ): Socket = refused()
+
+    private fun refused(): Nothing = throw IOException("connected nowhere")
 }
 
 /** Runs block with the process's default ProxySelector set to selector, and sets it back after. */

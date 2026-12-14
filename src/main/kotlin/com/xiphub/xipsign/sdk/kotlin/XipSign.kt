@@ -15,6 +15,7 @@ import java.net.Socket
 import java.time.Instant
 import javax.net.SocketFactory
 import kotlin.time.Duration
+import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
@@ -52,7 +53,8 @@ object XipSign {
      *   unless you say, and no limit at zero. OkHttp refuses one below zero, under a millisecond or
      *   past Int.MAX_VALUE milliseconds.
      * @param httpClient your own OkHttp client; the SDK sends with a copy that follows no redirect,
-     *   and that connects straight, through no proxy, over http on this machine
+     *   and that, over http on this machine, connects straight, through no proxy, and looks names up
+     *   as the system does
      * @return the client, whose methods are the API's
      * @throws IllegalArgumentException when no key a request can carry is given, or the base URL
      *   is neither https nor http on this machine
@@ -80,10 +82,12 @@ object XipSign {
         // Over http, which only this machine takes, the key goes in the clear, so no proxy may carry
         // it: not the caller's, and not one the process picks. Given no proxy, OkHttp asks the default
         // ProxySelector, which any code in the process can set; and a socket the default SocketFactory
-        // makes asks that selector again as it connects, for a SOCKS proxy. Set last, these hold
-        // whatever the caller's client says. https keeps its proxy, which carries only the tunnel.
+        // makes asks that selector again as it connects, for a SOCKS proxy. Nor may the caller's own
+        // Dns say where localhost is, since it could name an address that isn't this machine's: the
+        // system's lookup finds it. Set last, these hold whatever the caller's client says. https
+        // keeps its proxy, which carries only the tunnel, and its Dns.
         if (!origin.isHttps) {
-            client.proxy(Proxy.NO_PROXY).socketFactory(Direct)
+            client.proxy(Proxy.NO_PROXY).socketFactory(Direct).dns(Dns.SYSTEM)
         }
         return XipSignApi(baseUrl.removeSuffix("/"), client.build())
     }
