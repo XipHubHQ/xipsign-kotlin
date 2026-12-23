@@ -275,6 +275,21 @@ class ConnectedAppTest {
         assertEquals(listOf("recipient.viewed"), webhook.events)
     }
 
+    @Test
+    fun aFieldKindAddedLaterIsReadInASigningRequest() {
+        val given = parsed(exampleOf("getSigningRequest")).jsonObject
+        val renamed = listOf("fields", "filled").associateWith { name ->
+            val held = given.getValue(name).jsonArray
+            val first = JsonObject(held[0].jsonObject + ("kind" to JsonPrimitive("dropdown")))
+            JsonArray(listOf(first) + held.drop(1))
+        }
+
+        val request = answered(200, JsonObject(given + renamed).toString()) { it.getSigningRequest(ID) }
+
+        assertEquals("dropdown", request.fields[0].kind)
+        assertEquals("dropdown", request.filled[0].kind)
+    }
+
     // The API answers 204, so a 200, as a gateway's own page answers, deleted nothing that the SDK
     // can tell of.
     @Test
