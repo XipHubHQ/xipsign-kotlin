@@ -13,6 +13,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Contextual
 
+/**
+ * @param recipientId The recipient whose turn the event tells of: recipient.signed, recipient.approved and recipient.handed_off each carry one, in their data. It is kept here, beside data, when the event is written out.
+ */
 @Serializable
 
 data class WebhookEvent (
@@ -30,7 +33,11 @@ data class WebhookEvent (
     val createdAt: java.time.OffsetDateTime,
 
     @SerialName(value = "data")
-    val `data`: Envelope
+    val `data`: Envelope,
+
+    /* The recipient whose turn the event tells of: recipient.signed, recipient.approved and recipient.handed_off each carry one, in their data. It is kept here, beside data, when the event is written out. */
+    @SerialName(value = "recipient_id")
+    val recipientId: kotlin.String? = null
 
 ) {
 

@@ -19,12 +19,15 @@ internal object Bodies {
     // A key in the API's form, made up: no request that carries it reaches the API.
     val KEY = "xipsign_key_test_" + "a".repeat(32)
 
+    // A connected app's access token, made up.
+    val TOKEN = "stand-in-" + "t".repeat(40)
+
     // The key of a webhook's signing secret, made up, and the secret that carries it.
     private val WEBHOOK_KEY = "k".repeat(32).toByteArray(Charsets.US_ASCII)
     val WEBHOOK_SECRET = "whsec_" + Base64.getEncoder().encodeToString(WEBHOOK_KEY)
 
     // An envelope waiting on its signer, as the API answers one: no seal tried or made, and the
-    // signer's signature, decline and reason all null.
+    // signer's host, signature, approval, decline, reason and hand-off all null.
     val WAITING =
         "{\"id\":\"$ID\",\"title\":\"Closing agreement, 12 Alder Court\",\"status\":\"sent\"," +
             "\"seal_failure\":null,\"sealed_copy\":null,\"routing\":\"in_order\"," +
@@ -33,7 +36,8 @@ internal object Bodies {
             "\"content_type\":\"application/pdf\",\"size_bytes\":214310,\"sha256\":\"$HASH\"}]," +
             "\"recipients\":[{\"id\":\"$ID\",\"order\":1,\"name\":\"Jordan Reyes\"," +
             "\"email\":\"jordan.reyes@example.com\",\"role\":\"signer\",\"status\":\"opened\"," +
-            "\"signed_at\":null,\"declined_at\":null,\"decline_reason\":null}]}"
+            "\"host_email\":null,\"signed_at\":null,\"approved_at\":null,\"declined_at\":null," +
+            "\"decline_reason\":null,\"handed_off_at\":null,\"handed_off_to\":null}]}"
 
     // A page of the list with that envelope alone, and no page before or after it.
     val PAGE =

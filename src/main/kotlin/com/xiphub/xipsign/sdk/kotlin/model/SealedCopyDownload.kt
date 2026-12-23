@@ -32,7 +32,7 @@ data class SealedCopyDownload (
     val expiresAt: java.time.OffsetDateTime
 
 ) {
-    // The address is its own credential: it prints as *.
+    // What is its own credential prints as *.
     override fun toString(): kotlin.String =
         "SealedCopyDownload(sizeBytes=${sizeBytes}, sha256=${sha256}, sealedAt=${sealedAt}, url=*, expiresAt=${expiresAt})"
 

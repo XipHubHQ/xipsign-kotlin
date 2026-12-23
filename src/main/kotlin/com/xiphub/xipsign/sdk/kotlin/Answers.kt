@@ -5,6 +5,7 @@ package com.xiphub.xipsign.sdk.kotlin
 import com.xiphub.xipsign.sdk.kotlin.infrastructure.URIAdapter
 import com.xiphub.xipsign.sdk.kotlin.model.ApiError
 import java.net.URI
+import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import kotlinx.serialization.DeserializationStrategy
@@ -43,6 +44,7 @@ class UnreadableAnswer(val statusCode: Int) : SerializationException(Messages.UN
 internal val answerJson: Json = Json {
     serializersModule = SerializersModule {
         contextual(OffsetDateTime::class, Rfc3339)
+        contextual(LocalDate::class, Day)
         contextual(URI::class, URIAdapter)
         contextual(JsonElement::class, JsonElement.serializer())
     }
@@ -108,6 +110,25 @@ internal object Rfc3339 : KSerializer<OffsetDateTime> {
         encoder.encodeString(DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(value))
 }
 
+// A day as the API writes one, yyyy-mm-dd: the form is held first, since java.time reads a year of
+// more digits or with a sign, and then java.time refuses a month or a day that can't be.
+internal object Day : KSerializer<LocalDate> {
+    private val FORM = Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}")
+
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("com.xiphub.xipsign.sdk.kotlin.Day", PrimitiveKind.STRING)
+
+    override fun deserialize(decoder: Decoder): LocalDate {
+        val text = decoder.decodeString()
+        if (!FORM.matches(text)) {
+            throw SerializationException("A day isn't in yyyy-mm-dd form.")
+        }
+        return LocalDate.parse(text)
+    }
+
+    override fun serialize(encoder: Encoder, value: LocalDate) = encoder.encodeString(value.toString())
+}
+
 // A JSON number; and an integer as the API writes one, in digits alone. A schema counts 1.0 and 1e3 as
 // integers too; the API writes neither, and kotlinx.serialization reads no fraction into a Long.
 private val NUMBER = Regex("-?(0|[1-9][0-9]*)([.][0-9]+)?([eE][+-]?[0-9]+)?")
@@ -120,7 +141,7 @@ private val ANY_JSON: String = JsonElement.serializer().descriptor.serialName
 // false unquoted, a number a number unquoted, an object an object and an array an array, each member
 // and item in turn, and null only where it may be null. A member the model doesn't name is held to
 // being JSON at all. The depth it goes to is the models', whatever the body's.
-private fun fits(value: JsonElement, descriptor: SerialDescriptor): Boolean {
+internal fun fits(value: JsonElement, descriptor: SerialDescriptor): Boolean {
     if (value is JsonNull) {
         return descriptor.isNullable
     }

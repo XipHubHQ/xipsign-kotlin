@@ -35,7 +35,7 @@ data class SigningSession (
     val expiresAt: java.time.OffsetDateTime
 
 ) {
-    // The address is its own credential: it prints as *.
+    // What is its own credential prints as *.
     override fun toString(): kotlin.String =
         "SigningSession(id=${id}, envelopeId=${envelopeId}, recipientId=${recipientId}, origin=${origin}, embedUrl=*, expiresAt=${expiresAt})"
 

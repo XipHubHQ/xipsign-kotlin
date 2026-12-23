@@ -7,6 +7,7 @@
 
 package com.xiphub.xipsign.sdk.kotlin.model
 
+import com.xiphub.xipsign.sdk.kotlin.model.CreateEnvelopeFieldsInnerShownWhen
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.SerialName
@@ -40,8 +41,14 @@ data class CreateEnvelopeFieldsInner (
     @SerialName(value = "height")
     val height: kotlin.Long,
 
+    @SerialName(value = "shown_when")
+    val shownWhen: CreateEnvelopeFieldsInnerShownWhen? = null,
+
     @Contextual @SerialName(value = "value")
-    val `value`: kotlinx.serialization.json.JsonElement? = null
+    val `value`: kotlinx.serialization.json.JsonElement? = null,
+
+    @SerialName(value = "label")
+    val label: kotlin.String? = null
 
 ) {
 

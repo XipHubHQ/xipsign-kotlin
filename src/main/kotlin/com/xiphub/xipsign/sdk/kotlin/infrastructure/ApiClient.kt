@@ -315,8 +315,14 @@ open class ApiClient(val baseUrl: String, val client: Call.Factory = defaultClie
                     it.headers.toMultimap()
                 )
                 it.isSuccessful -> Success(
-                    responseBody<T>(it, accept)
-                        ?: throw com.xiphub.xipsign.sdk.kotlin.UnreadableAnswer(it.code),
+                    if (T::class.java != Unit::class.java) {
+                        responseBody<T>(it, accept)
+                            ?: throw com.xiphub.xipsign.sdk.kotlin.UnreadableAnswer(it.code)
+                    } else if (it.code == 204) {
+                        Unit as T
+                    } else {
+                        throw com.xiphub.xipsign.sdk.kotlin.UnreadableAnswer(it.code)
+                    },
                     it.code,
                     it.headers.toMultimap()
                 )
