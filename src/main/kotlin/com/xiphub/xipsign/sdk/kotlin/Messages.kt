@@ -7,7 +7,7 @@ internal object Messages {
     // The client's, where it is given no key or token a request can carry.
     const val API_KEY_MISSING =
         "XipSign needs your API key or access token: XipSign(apiKey). " +
-            "Make an API key at ${Defaults.API_KEYS_URL}."
+            "Make a key at ${Defaults.API_KEYS_URL}."
 
     // The client's, where its base URL is neither https nor http on this machine: the key would go
     // in the clear.
