@@ -194,6 +194,7 @@ def named($document): . as $ref | $document | getpath($ref | ltrimstr("#/") | sp
     or [$shapes[] | select(.type != "object" or .additionalProperties != false or (.required | sort) != (.properties | keys)
         or .properties.kind != {"type": "string", "const": .properties.kind.const} or (.properties.kind.const | type) != "string")] != []
     or ([$shapes[].properties.kind.const] | unique | length) != ($shapes | length)
+    or ([$shapes[].properties[] | select((.type | type) != "string" or .type == "null" or has("anyOf") or has("oneOf"))] != [])
     or ([$shapes[].properties | del(.kind) | to_entries[]] | group_by(.key) | any(map(.value) | unique | length > 1))
     or ([$shapes[] | .properties.kind.const, (.properties | keys[]) | select(test("^[a-z][a-z0-9_]*$") | not)] != [])
   then error("openapi.json's filled values aren't kinds, each with members of its own, none that may be null, named in a to z, 0 to 9 and _: see how the SDK should read them before generating it")
@@ -234,7 +235,8 @@ def named($document): . as $ref | $document | getpath($ref | ltrimstr("#/") | sp
 # A value of a set, or a const, is read and sent as the string it is: an answer may gain a value
 # within its version, which the SDK reads rather than refuses, and the API checks what a request
 # sends. A member an answer gains is read and dropped, since the client's reader ignores a member it
-# doesn't know, as scripts/generate.sh checks, so each schema stays closed as written.
+# doesn't know, as scripts/generate.sh checks, so each schema stays closed as written; one a filled
+# value gains is handed on (FilledValue.kt).
 | if [.components.schemas | .. | objects | select((.enum? | type) == "array" or has("const")) | select(.type != "string")] != [] then
     error("an enum or a const under openapi.json's schemas isn't on a string: see how the SDK should read it before generating it")
   else . end

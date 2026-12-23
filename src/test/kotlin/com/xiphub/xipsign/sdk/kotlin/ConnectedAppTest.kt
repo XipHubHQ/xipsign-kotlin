@@ -263,6 +263,18 @@ class ConnectedAppTest {
         assertTrue("secret=*" in webhook.toString())
     }
 
+    @Test
+    fun anEventTypeAddedLaterIsReadInAnAnswer() {
+        val given = parsed(exampleOf("createWebhook")).jsonObject
+        val body = JsonObject(given + ("events" to parsed("[\"recipient.viewed\"]"))).toString()
+
+        val webhook = answered(201, body) {
+            it.createWebhook("webhook-1", Bodies.exampleOf<CreateWebhook>("createWebhook"))
+        }
+
+        assertEquals(listOf("recipient.viewed"), webhook.events)
+    }
+
     // The API answers 204, so a 200, as a gateway's own page answers, deleted nothing that the SDK
     // can tell of.
     @Test

@@ -39,7 +39,8 @@ class UnreadableAnswer(val statusCode: Int) : SerializationException(Messages.UN
 // How an answer, a refusal and a webhook's event are read, made here whole, so that nothing else in
 // the process changes it: a member the document names as required is refused where it is missing, a
 // null is taken only where the document lets that member be null, as the API sends one, and a member
-// the API has added since this SDK was made is read and dropped.
+// the API has added since this SDK was made is read and dropped, but for one of a filled value,
+// which is handed on (FilledValue.kt).
 @PublishedApi
 internal val answerJson: Json = Json {
     serializersModule = SerializersModule {

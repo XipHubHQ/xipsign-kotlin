@@ -278,6 +278,18 @@ class WebhooksTest {
     }
 
     @Test
+    fun anEventWithAnErrorCodeAddedLaterIsTaken() {
+        val given = Contract.load().webhookExamples.getValue("envelope.completed")
+        val body = given.replace(
+            "\"seal_failure\":null",
+            "\"seal_failure\":{\"code\":\"seal_moved\",\"failed_at\":\"2026-12-10T21:12:16.000Z\"}",
+        )
+        assertNotEquals(given, body)
+
+        assertEquals("seal_moved", taken(body).data.sealFailure?.code)
+    }
+
+    @Test
     fun anEventWithARoleAndAStatusAddedLaterIsTaken() {
         val given = takenBody().decodeToString()
         val body = given

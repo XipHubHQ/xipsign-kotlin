@@ -140,8 +140,8 @@ object XipSign {
     ): WebhookEvent = Webhooks.verifyAt(Instant.now(), body, headers, tolerance, secrets)
 
     // The one place the API key or access token is kept: inside the function that puts it on a
-    // request. No field is declared for it. A key is printable ASCII with no space, whole: OkHttp's own refusal of a
-    // header would quote the value, the key with it.
+    // request. No field is declared for it. A key is printable ASCII with no space, whole: OkHttp's
+    // own refusal of a header would quote the value, the key with it.
     private fun bearing(apiKey: String?): (Request.Builder) -> Unit {
         require(!apiKey.isNullOrEmpty() && apiKey.all { it in '!'..'~' }) { Messages.API_KEY_MISSING }
         return { request -> request.header("Authorization", "Bearer $apiKey") }

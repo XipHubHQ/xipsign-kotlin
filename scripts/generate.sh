@@ -2,8 +2,8 @@
 # Makes the SDK from openapi.json, the API's document: scripts/sdk-document.jq writes the document
 # it is generated from, openapi-generator 7.17.0 generates the client from that with
 # openapi-generator.yaml, this script changes what it writes as each step below says, and writes
-# ApiVersion.kt from the document's info.version and server and the version the settings give the
-# SDK. Nothing it writes is edited by hand. XipSign.kt and the SDK's other own files are left as
+# FilledKinds.kt from the kinds of filled values and ApiVersion.kt from the document's info.version
+# and server and the version the settings give the SDK. Nothing it writes is edited by hand. XipSign.kt and the SDK's other own files are left as
 # they are.
 # The generator is openapi-generator-cli on the PATH or, where OPENAPI_GENERATOR_JAR names one, that
 # jar run by java. Nothing is fetched.
