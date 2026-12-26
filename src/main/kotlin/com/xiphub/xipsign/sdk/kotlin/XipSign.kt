@@ -26,10 +26,11 @@ import okhttp3.RequestBody
 import okio.BufferedSink
 
 /**
- * Calls XipSign's API. Each request to the API carries the key as Authorization, and Xip-Version
- * with the version of the document. A call that makes something takes the caller's
- * Idempotency-Key; the client makes up none. Unless it is given another time, a call may take 90
- * seconds, from its start to its answer read whole.
+ * Calls XipSign's API. The client takes one credential, your API key or the access token of an app
+ * a person connected to their organization, which the calls for connected apps take. Each request
+ * to the API carries it as Authorization, and Xip-Version with the version of the document. A call
+ * that makes something takes the caller's Idempotency-Key; the client makes up none. Unless it is
+ * given another time, a call may take 120 seconds, from its start to its answer read whole.
  *
  * ```
  * val xipsign = XipSign(System.getenv("XIPSIGN_KEY"))
@@ -47,10 +48,10 @@ object XipSign {
     /**
      * Makes a client.
      *
-     * @param apiKey your API key
+     * @param apiKey your API key, or a connected app's access token
      * @param baseUrl where the API answers: https://api.xipsign.com unless you name another. Your
-     *   key is sent to that address alone, over https, or over http on this machine.
-     * @param timeout how long a call may take, from its start to its answer read whole: 90 seconds
+     *   key or token is sent to that address alone, over https, or over http on this machine.
+     * @param timeout how long a call may take, from its start to its answer read whole: 120 seconds
      *   unless you say, and no limit at zero. OkHttp refuses one below zero, under a millisecond or
      *   past Int.MAX_VALUE milliseconds.
      * @param httpClient your own OkHttp client; the SDK sends with a copy that follows no redirect,
@@ -138,9 +139,9 @@ object XipSign {
         tolerance: Duration = Defaults.WEBHOOK_TOLERANCE,
     ): WebhookEvent = Webhooks.verifyAt(Instant.now(), body, headers, tolerance, secrets)
 
-    // The one place the API key is kept: inside the function that puts it on a request. No field is
-    // declared for it. A key is printable ASCII with no space, whole: OkHttp's own refusal of a
-    // header would quote the value, the key with it.
+    // The one place the API key or access token is kept: inside the function that puts it on a
+    // request. No field is declared for it. A key is printable ASCII with no space, whole: OkHttp's
+    // own refusal of a header would quote the value, the key with it.
     private fun bearing(apiKey: String?): (Request.Builder) -> Unit {
         require(!apiKey.isNullOrEmpty() && apiKey.all { it in '!'..'~' }) { Messages.API_KEY_MISSING }
         return { request -> request.header("Authorization", "Bearer $apiKey") }

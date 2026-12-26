@@ -2,8 +2,8 @@
 # Makes the SDK from openapi.json, the API's document: scripts/sdk-document.jq writes the document
 # it is generated from, openapi-generator 7.17.0 generates the client from that with
 # openapi-generator.yaml, this script changes what it writes as each step below says, and writes
-# ApiVersion.kt from the document's info.version and server and the version the settings give the
-# SDK. Nothing it writes is edited by hand. XipSign.kt and the SDK's other own files are left as
+# FilledKinds.kt from the kinds of filled values and ApiVersion.kt from the document's info.version
+# and server and the version the settings give the SDK. Nothing it writes is edited by hand. XipSign.kt and the SDK's other own files are left as
 # they are.
 # The generator is openapi-generator-cli on the PATH or, where OPENAPI_GENERATOR_JAR names one, that
 # jar run by java. Nothing is fetched.
@@ -98,7 +98,9 @@ rewrite "$sources/infrastructure/Serializer.kt" '
 # An answer is read by readAnswer, in Answers.kt, which holds each member to the JSON type the
 # document gives it, refuses a member the document names as required where it is missing, and takes
 # a null only where the document lets that member be null, as the API sends one; the import the
-# generator's own reading took goes with it.
+# generator's own reading took goes with it. A call with nothing to answer goes through on a 204
+# alone: the generator reads it no body, which the step after would take for an unreadable answer,
+# and another success, such as a gateway's page, is not the call's.
 # A decoder's error quotes what it could not read, an address or a time that could not be read among
 # them, so the error thrown in its place quotes nothing. And a successful answer that holds nothing,
 # empty or null, came back as a success with no data, and one of a type the client doesn't read,
@@ -119,8 +121,14 @@ rewrite "$sources/infrastructure/ApiClient.kt" -v own="$own" '
     next
   }
   /^                    responseBody\(it, accept\),$/ {
-    print "                    responseBody<T>(it, accept)"
-    print "                        ?: throw " own ".UnreadableAnswer(it.code),"
+    print "                    if (T::class.java != Unit::class.java) {"
+    print "                        responseBody<T>(it, accept)"
+    print "                            ?: throw " own ".UnreadableAnswer(it.code)"
+    print "                    } else if (it.code == 204) {"
+    print "                        Unit as T"
+    print "                    } else {"
+    print "                        throw " own ".UnreadableAnswer(it.code)"
+    print "                    },"
     held++
     next
   }
@@ -187,9 +195,11 @@ rewrite "$sources/api/XipSignApi.kt" -v own="$own" -v ids="$ids" '
   }
 '
 
-# A data class prints every member it holds. An address an answer holds is its own credential: in
-# each of the three models that hold one, as scripts/sdk-document.jq names them, it prints as *.
-for credential in SealedCopyDownload:url SigningSession:embedUrl DraftCreated:prepareUrl; do
+# A data class prints every member it holds. An address an answer holds is its own credential, and so
+# is a new webhook's secret: in each of the models that hold one, as scripts/sdk-document.jq names
+# them, it prints as *.
+for credential in SealedCopyDownload:url SigningSession:embedUrl DraftCreated:prepareUrl \
+    SigningRequestDocumentsInnerLink:url WebhookCreated:secret; do
   model=${credential%%:*}
   member=${credential#*:}
   rewrite "$sources/model/$model.kt" -v model="$model" -v member="$member" '
@@ -206,7 +216,7 @@ for credential in SealedCopyDownload:url SigningSession:embedUrl DraftCreated:pr
     constructor && /^[)]( [{])?$/ {
       constructor = 0
       print ") {"
-      print "    // The address is its own credential: it prints as *."
+      print "    // What is its own credential prints as *."
       print "    override fun toString(): kotlin.String ="
       print "        \"" model "(" printed ")\""
       print ($0 == ")" ? "}" : "")
@@ -217,6 +227,40 @@ for credential in SealedCopyDownload:url SigningSession:embedUrl DraftCreated:pr
     END { exit !(held == 1 && written == 1) }
   '
 done
+
+# What a signing request shows as filled in is one of several kinds, which FilledValue.kt reads by
+# the kinds FilledKinds.kt holds, written here from the document: the model is read and written by
+# it, and keeps the members its kind doesn't name. The step stops where the model holds a member
+# FilledValue.kt doesn't read.
+rewrite "$sources/model/SigningRequestFilledInnerValue.kt" -v own="$own" '
+  $0 == "@Serializable" { print "@Serializable(with = " own ".FilledValue::class)"; marked++; next }
+  /^    (@Contextual )?@SerialName[(]value = "[a-z0-9_]+"[)]$/ {
+    match($0, /"[a-z0-9_]+"/)
+    held = held " " substr($0, RSTART + 1, RLENGTH - 2)
+  }
+  $0 == "    val signer: SigningRequestFilledInnerValueSigner? = null" {
+    print $0 ","
+    print ""
+    print "    /** The members its kind doesn\047t name, as they came: each member of a kind added since. */"
+    print "    val otherMembers: kotlinx.serialization.json.JsonObject = kotlinx.serialization.json.JsonObject(emptyMap())"
+    kept++
+    next
+  }
+  { print }
+  END { exit !(marked == 1 && kept == 1 && held == " kind text day checked name mark_sha256 signer") }
+'
+kinds=$(jq -r '.components.schemas.SigningRequest.properties.filled.items.properties.value."x-xipsign-kinds"[]
+  | "    \"\(.kind)\" to setOf(\(.members | map("\"\(.)\"") | join(", "))),"' "$work/openapi.json")
+cat > "$sources/FilledKinds.kt" <<EOF
+/* Generated by scripts/generate.sh from the kinds of openapi.json's filled values. Do not edit. */
+
+package com.xiphub.xipsign.sdk.kotlin
+
+// Each kind of value a signing request shows as filled in, and the members it holds beside its kind.
+internal val FILLED_KINDS: Map<String, Set<String>> = mapOf(
+$kinds
+)
+EOF
 
 # The generator writes a comment's characters as HTML entities, which a reader of the sources would
 # see as they are: each comment's are written back.

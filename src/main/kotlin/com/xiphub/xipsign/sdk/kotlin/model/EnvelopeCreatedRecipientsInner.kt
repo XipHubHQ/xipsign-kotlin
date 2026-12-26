@@ -29,7 +29,10 @@ data class EnvelopeCreatedRecipientsInner (
     val email: kotlin.String,
 
     @SerialName(value = "role")
-    val role: kotlin.String
+    val role: kotlin.String,
+
+    @SerialName(value = "host_email")
+    val hostEmail: kotlin.String?
 
 ) {
 

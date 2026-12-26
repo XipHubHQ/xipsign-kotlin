@@ -8,6 +8,8 @@ import java.util.Base64
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 import kotlin.time.Duration
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 // The check that a webhook came from XipSign: Standard Webhooks' v1 signature, the base64
 // HMAC-SHA256, under your signing secret, of the request's webhook-id, a dot, its
@@ -61,10 +63,19 @@ internal object Webhooks {
             throw WebhookVerificationException(Reason.SIGNATURE_MISMATCH)
         }
         return try {
-            readStrictly(WebhookEvent.serializer(), content.decodeToString(throwOnInvalidSequence = true))
+            eventOf(content.decodeToString(throwOnInvalidSequence = true))
         } catch (unread: Exception) {
             throw WebhookVerificationException(Reason.BODY_INVALID)
         }
+    }
+
+    // The event a body holds. An event of a recipient's turn carries that recipient's id in its
+    // data, which the event answers; an event of an envelope carries none there.
+    private fun eventOf(text: String): WebhookEvent {
+        val event = readStrictly(WebhookEvent.serializer(), text)
+        val data = (answerJson.parseToJsonElement(text) as? JsonObject)?.get("data") as? JsonObject
+        val recipient = data?.get("recipient_id") as? JsonPrimitive
+        return event.copy(recipientId = recipient?.takeIf { it.isString }?.content)
     }
 
     // How far apart two counts of seconds are, either way. Neither is below 0, so neither the

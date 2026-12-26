@@ -8,10 +8,15 @@ import com.xiphub.xipsign.sdk.kotlin.Bodies.KEY
 import com.xiphub.xipsign.sdk.kotlin.Bodies.PAGE
 import com.xiphub.xipsign.sdk.kotlin.Bodies.WAITING
 import com.xiphub.xipsign.sdk.kotlin.api.XipSignApi
+import com.xiphub.xipsign.sdk.kotlin.infrastructure.ClientException
 import com.xiphub.xipsign.sdk.kotlin.infrastructure.Serializer
 import com.xiphub.xipsign.sdk.kotlin.model.CreateDraft
 import com.xiphub.xipsign.sdk.kotlin.model.CreateEnvelope
 import com.xiphub.xipsign.sdk.kotlin.model.CreateEnvelopeFieldsInner
+import com.xiphub.xipsign.sdk.kotlin.model.CreateEnvelopeFieldsInnerShownWhen
+import com.xiphub.xipsign.sdk.kotlin.model.CreateEnvelopeFromTemplate
+import com.xiphub.xipsign.sdk.kotlin.model.CreateEnvelopeFromTemplateRecipientsInner
+import com.xiphub.xipsign.sdk.kotlin.model.CreateEnvelopeRecipientsInner
 import com.xiphub.xipsign.sdk.kotlin.model.CreateSigningSession
 import java.lang.reflect.Modifier
 import java.time.Instant
@@ -40,7 +45,9 @@ import org.junit.jupiter.api.assertThrows
  * answer that can't be read is quoted by no error, a member of another JSON type than the
  * document's or a date-time not in RFC 3339's form makes an answer one that can't be read, a
  * date-time in each of RFC 3339's forms is read as the instant it names, and nothing in the
- * process can change how the SDK reads and writes.
+ * process can change how the SDK reads and writes. A recipient's roles and a host's address are
+ * sent and read, with fields shown only once a box is checked, and a role, a status or an error
+ * code added later is read as it came.
  */
 class AnswersTest {
 
@@ -54,7 +61,7 @@ class AnswersTest {
     private fun sent(asked: StandIn.Asked): JsonObject = Json.parseToJsonElement(asked.body).jsonObject
 
     private fun field(kind: String, value: JsonElement? = null) =
-        CreateEnvelopeFieldsInner(kind, 1, 1, 1, 72, 640, 216, 48, value)
+        CreateEnvelopeFieldsInner(kind, 1, 1, 1, 72, 640, 216, 48, value = value)
 
     @Test
     fun anEnvelopeWhoseSealAndSignatureAreNullIsRead() {
@@ -333,6 +340,93 @@ class AnswersTest {
             emptyList<String>(),
             type.declaredFields.filter { !Modifier.isFinal(it.modifiers) }.map { it.name },
         )
+    }
+
+    @Test
+    fun theNewRolesAndFieldsAreSentAsTheDocumentTakesThem() {
+        val given = Bodies.exampleOf<CreateEnvelope>("createEnvelope")
+        val host = "maya@example.com"
+        val envelope = given.copy(
+            recipients = given.recipients + listOf(
+                CreateEnvelopeRecipientsInner("Sam Okafor", "sam.okafor@example.com", role = "approver"),
+                CreateEnvelopeRecipientsInner("Lee Chen", "lee.chen@example.com", hostEmail = host),
+            ),
+            fields = listOf(
+                field("signature"),
+                field("checkbox"),
+                field("attachment").copy(
+                    label = "Proof of funds",
+                    shownWhen = CreateEnvelopeFieldsInnerShownWhen(field = 2, checked = true),
+                ),
+            ),
+        )
+        val templated = CreateEnvelopeFromTemplate(
+            title = given.title,
+            recipients = listOf(
+                CreateEnvelopeFromTemplateRecipientsInner("Lee Chen", "lee.chen@example.com", hostEmail = host),
+            ),
+            expiresAt = given.expiresAt,
+        )
+
+        StandIn.answering(201, CREATED).use { standIn ->
+            runBlocking {
+                val client = XipSign(KEY, standIn.origin)
+                client.createEnvelope("create-1", envelope)
+                client.createEnvelopeFromTemplate(ID, "template-1", templated)
+            }
+
+            val created = sent(standIn.requests[0])
+            val recipients = created.getValue("recipients").jsonArray
+            val first = given.recipients.size
+            assertEquals(JsonPrimitive("approver"), recipients[first].jsonObject["role"])
+            assertEquals(JsonPrimitive(host), recipients[first + 1].jsonObject["host_email"])
+            val attachment = created.getValue("fields").jsonArray[2].jsonObject
+            assertEquals(JsonPrimitive("attachment"), attachment["kind"])
+            assertEquals(JsonPrimitive("Proof of funds"), attachment["label"])
+            assertEquals(Json.parseToJsonElement("{\"field\":2,\"checked\":true}"), attachment["shown_when"])
+            val fromTemplate = sent(standIn.requests[1]).getValue("recipients").jsonArray
+            assertEquals(JsonPrimitive(host), fromTemplate[0].jsonObject["host_email"])
+            assertEquals(
+                emptyList<String>(),
+                Contract.load().readRequest(standIn.requests[0], XipSign.API_VERSION).refused,
+            )
+        }
+    }
+
+    @Test
+    fun anApproverAHostAndAHandOffAreRead() {
+        val body = WAITING
+            .replace("\"role\":\"signer\"", "\"role\":\"approver\"")
+            .replace("\"status\":\"opened\"", "\"status\":\"handed_off\"")
+            .replace("\"host_email\":null", "\"host_email\":\"maya@example.com\"")
+            .replace("\"approved_at\":null", "\"approved_at\":\"$AT\"")
+            .replace("\"handed_off_at\":null", "\"handed_off_at\":\"$AT\"")
+            .replace("\"handed_off_to\":null", "\"handed_off_to\":\"$ID\"")
+
+        val read = answered(200, body) { it.getEnvelope(ID) }.recipients[0]
+
+        assertEquals("approver", read.role)
+        assertEquals("handed_off", read.status)
+        assertEquals("maya@example.com", read.hostEmail)
+        assertEquals(Instant.parse(AT), read.approvedAt?.toInstant())
+        assertEquals(Instant.parse(AT), read.handedOffAt?.toInstant())
+        assertEquals(ID, read.handedOffTo)
+    }
+
+    @Test
+    fun aRoleARecipientsStatusAndAnErrorCodeAddedLaterAreRead() {
+        val body = WAITING
+            .replace("\"role\":\"signer\"", "\"role\":\"witness\"")
+            .replace("\"status\":\"opened\"", "\"status\":\"delegated\"")
+        val refusal = "{\"error\":{\"code\":\"recipient_moved\",\"message\":\"stand-in\"," +
+            "\"request_id\":\"$ID\"}}"
+
+        val read = answered(200, body) { it.getEnvelope(ID) }.recipients[0]
+        val thrown = assertThrows<ClientException> { answered(409, refusal) { it.getEnvelope(ID) } }
+
+        assertEquals("witness", read.role)
+        assertEquals("delegated", read.status)
+        assertEquals("recipient_moved", XipSign.refusal(thrown)?.error?.code)
     }
 
     private companion object {

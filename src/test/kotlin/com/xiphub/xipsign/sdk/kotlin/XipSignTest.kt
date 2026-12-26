@@ -14,6 +14,7 @@ import com.xiphub.xipsign.sdk.kotlin.model.CreateEnvelope
 import com.xiphub.xipsign.sdk.kotlin.model.CreateEnvelopeFromTemplate
 import com.xiphub.xipsign.sdk.kotlin.model.CreateEnvelopeFromTemplateRecipientsInner
 import com.xiphub.xipsign.sdk.kotlin.model.CreateSigningSession
+import com.xiphub.xipsign.sdk.kotlin.model.SignSigningRequest
 import java.io.IOException
 import java.io.InterruptedIOException
 import java.net.InetAddress
@@ -95,6 +96,11 @@ class XipSignTest {
             call("createEnvelopeFromTemplate") { client, id ->
                 client.createEnvelopeFromTemplate(id, "template-1", TEMPLATED)
             },
+            call("getSigningRequest") { client, id -> client.getSigningRequest(id) },
+            call("signSigningRequest") { client, id ->
+                client.signSigningRequest(id, "sign-1", SignSigningRequest())
+            },
+            call("deleteWebhook") { client, id -> client.deleteWebhook(id) },
         )
 
     @Test
@@ -261,6 +267,7 @@ class XipSignTest {
         }
 
         val default = Defaults.TIMEOUT.inWholeMilliseconds
+        assertEquals(120_000L, default)
         assertEquals(
             listOf(List(4) { default }, List(4) { 5_000L }, List(4) { 0L }),
             waits,

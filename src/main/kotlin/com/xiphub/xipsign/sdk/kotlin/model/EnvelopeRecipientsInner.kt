@@ -31,17 +31,29 @@ data class EnvelopeRecipientsInner (
     @SerialName(value = "role")
     val role: kotlin.String,
 
+    @SerialName(value = "host_email")
+    val hostEmail: kotlin.String?,
+
     @SerialName(value = "status")
     val status: kotlin.String,
 
     @Contextual @SerialName(value = "signed_at")
     val signedAt: java.time.OffsetDateTime?,
 
+    @Contextual @SerialName(value = "approved_at")
+    val approvedAt: java.time.OffsetDateTime?,
+
     @Contextual @SerialName(value = "declined_at")
     val declinedAt: java.time.OffsetDateTime?,
 
     @SerialName(value = "decline_reason")
-    val declineReason: kotlin.String?
+    val declineReason: kotlin.String?,
+
+    @Contextual @SerialName(value = "handed_off_at")
+    val handedOffAt: java.time.OffsetDateTime?,
+
+    @SerialName(value = "handed_off_to")
+    val handedOffTo: kotlin.String?
 
 ) {
 

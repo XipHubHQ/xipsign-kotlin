@@ -10,7 +10,10 @@ import java.util.Base64
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -30,7 +33,8 @@ import org.junit.jupiter.api.fail
  * capitals; a refusal says one thing and quotes nothing of the request; verifyWebhook reads now and
  * the tolerance it is given; what is given as nothing is refused for its reason; and a signed event
  * with a member of another JSON type than the document's, or two events, or bytes that aren't
- * UTF-8, is refused as a body that can't be read.
+ * UTF-8, is refused as a body that can't be read. An event names the recipient whose turn it tells
+ * of, and none where it tells of no one's, and one with a role or a status added later is taken.
  */
 class WebhooksTest {
 
@@ -220,5 +224,82 @@ class WebhooksTest {
 
             assertEquals(Reason.BODY_INVALID, refused.reason, shown)
         }
+    }
+
+    // An event of XipSign's as the check takes it, signed now.
+    private fun taken(body: String): WebhookEvent {
+        val bytes = body.toByteArray(Charsets.UTF_8)
+        return XipSign.verifyWebhook(bytes, signedAt(Instant.now(), bytes), WEBHOOK_SECRET)
+    }
+
+    // The example of recipient.signed, its data changed.
+    private fun recipientSigned(data: (JsonObject) -> Map<String, JsonElement>): String {
+        val example = Contract.load().webhookExamples.getValue("recipient.signed")
+        val event = Json.parseToJsonElement(example).jsonObject
+        val changed = JsonObject(data(event.getValue("data").jsonObject))
+        return JsonObject(event + ("data" to changed)).toString()
+    }
+
+    @Test
+    fun anEventNamesTheRecipientWhoseTurnItTellsOfAndOtherwiseNone() {
+        val naming = sortedSetOf<String>()
+        for ((name, example) in Contract.load().webhookExamples) {
+            val data = Json.parseToJsonElement(example).jsonObject.getValue("data").jsonObject
+            val recipient = data["recipient_id"]?.jsonPrimitive?.content
+
+            assertEquals(recipient, taken(example).recipientId, name)
+            if (recipient != null) {
+                naming.add(name)
+            }
+        }
+        assertEquals(sortedSetOf("recipient.approved", "recipient.handed_off", "recipient.signed"), naming)
+        val example = Contract.load().webhookExamples.getValue("recipient.signed")
+        val later = example.replace("\"recipient.signed\"", "\"recipient.viewed\"")
+        assertNotEquals(example, later)
+        assertEquals("recipient.viewed", taken(later).type)
+        assertEquals(taken(example).recipientId, taken(later).recipientId)
+    }
+
+    // The recipient's id is the one member of an event the check refuses it for nowhere: an event
+    // that is XipSign's is taken, and answers no recipient where it names none.
+    @Test
+    fun anEventIsTakenWhateverItsDataHoldsAsARecipient() {
+        val bodies = listOf(
+            recipientSigned { it - "recipient_id" },
+            recipientSigned { it + ("recipient_id" to JsonPrimitive(1)) },
+            recipientSigned { it + ("recipient_id" to JsonNull) },
+        )
+        for (body in bodies) {
+            val event = taken(body)
+
+            assertEquals("recipient.signed", event.type, body)
+            assertNull(event.recipientId, body)
+        }
+    }
+
+    @Test
+    fun anEventWithAnErrorCodeAddedLaterIsTaken() {
+        val given = Contract.load().webhookExamples.getValue("envelope.completed")
+        val body = given.replace(
+            "\"seal_failure\":null",
+            "\"seal_failure\":{\"code\":\"seal_moved\",\"failed_at\":\"2026-12-10T21:12:16.000Z\"}",
+        )
+        assertNotEquals(given, body)
+
+        assertEquals("seal_moved", taken(body).data.sealFailure?.code)
+    }
+
+    @Test
+    fun anEventWithARoleAndAStatusAddedLaterIsTaken() {
+        val given = takenBody().decodeToString()
+        val body = given
+            .replace("\"role\":\"signer\"", "\"role\":\"witness\"")
+            .replace("\"status\":\"signed\"", "\"status\":\"delegated\"")
+        assertNotEquals(given, body)
+
+        val recipient = taken(body).data.recipients[0]
+
+        assertEquals("witness", recipient.role)
+        assertEquals("delegated", recipient.status)
     }
 }

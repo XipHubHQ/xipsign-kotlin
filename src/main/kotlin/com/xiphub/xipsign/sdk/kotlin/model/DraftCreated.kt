@@ -26,7 +26,7 @@ data class DraftCreated (
     val expiresAt: java.time.OffsetDateTime
 
 ) {
-    // The address is its own credential: it prints as *.
+    // What is its own credential prints as *.
     override fun toString(): kotlin.String =
         "DraftCreated(id=${id}, prepareUrl=*, expiresAt=${expiresAt})"
 

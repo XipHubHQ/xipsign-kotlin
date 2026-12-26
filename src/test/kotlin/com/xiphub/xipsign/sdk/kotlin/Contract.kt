@@ -36,6 +36,8 @@ class Contract private constructor(private val raw: JsonObject) {
         val requestExample: String,
         /** Whether an org's API key, a bearer token, is what it takes. */
         val takesKey: Boolean,
+        /** Whether a connected app's access token, a bearer token, is what it takes. */
+        val takesToken: Boolean,
         val parameters: Map<String, JsonObject>,
         val names: List<String>,
         val body: JsonElement?,
@@ -70,8 +72,11 @@ class Contract private constructor(private val raw: JsonObject) {
             name to example(member(member(item, "post"), "requestBody"))
         }
 
-    /** The operations the SDK offers: each one an org's API key can call, by the document's security. */
-    fun offered(): List<Operation> = operations.filter { it.takesKey }
+    /**
+     * The operations the SDK offers: each one an org's API key or a connected app's access token can
+     * call, by the document's security.
+     */
+    fun offered(): List<Operation> = operations.filter { it.takesKey || it.takesToken }
 
     private fun operation(route: String, method: String, item: JsonObject, entry: JsonObject): Operation {
         val security = (entry["security"] ?: raw["security"]) as JsonArray
@@ -96,6 +101,7 @@ class Contract private constructor(private val raw: JsonObject) {
             type = content(responses.getValue(success.toString())).firstOrNull()?.first ?: "application/json",
             requestExample = entry["requestBody"]?.let { example(it) }.orEmpty(),
             takesKey = security.size == 1 && "bearerAuth" in (security[0] as JsonObject),
+            takesToken = security.size == 1 && "appToken" in (security[0] as JsonObject),
             parameters = parameters,
             names = names,
             body = entry["requestBody"]?.let { bodySchema(entry) },

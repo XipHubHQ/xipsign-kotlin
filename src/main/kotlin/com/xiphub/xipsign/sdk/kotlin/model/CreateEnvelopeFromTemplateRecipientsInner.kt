@@ -20,7 +20,10 @@ data class CreateEnvelopeFromTemplateRecipientsInner (
     val name: kotlin.String,
 
     @SerialName(value = "email")
-    val email: kotlin.String
+    val email: kotlin.String,
+
+    @SerialName(value = "host_email")
+    val hostEmail: kotlin.String? = null
 
 ) {
 
